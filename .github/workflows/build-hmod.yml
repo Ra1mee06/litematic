@@ -1,0 +1,132 @@
+name: Build Litematica HMOD
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'horizon-mod.toml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'src/**'
+      - 'assets/**'
+      - 'data/**'
+      - 'icon.png'
+      - '.github/workflows/build-hmod.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Validate and package the native source HMOD
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out mod source
+        uses: actions/checkout@v4
+
+      - name: Verify manifest and pinned Horizon source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import tomllib
+          from pathlib import Path
+          import re
+
+          manifest = tomllib.loads(Path('horizon-mod.toml').read_text(encoding='utf-8'))
+          native = manifest.get('native', {})
+          expected = '0632bb989214233e82dcd837950a521c15d97d02'
+          if native.get('horizon') != expected:
+              raise SystemExit(f"Wrong Horizon pin: expected {expected}, got {native.get('horizon')!r}")
+          if manifest.get('version') != '0.29.2-h6':
+              raise SystemExit(f"Unexpected mod version: {manifest.get('version')!r}")
+          if not re.fullmatch(r'[a-z0-9_]{1,64}', manifest.get('id', '')):
+              raise SystemExit('Invalid mod id')
+
+          targets = {m.get('id'): m.get('target') for m in native.get('mixin', [])}
+          required = {
+              'outline_pick': "horizon_client::game::game_raycast::Game<'_>::pick",
+              'outline_shape': "horizon_client::game::game_raycast::Game<'_>::context_outline",
+          }
+          for mixin_id, target in required.items():
+              if targets.get(mixin_id) != target:
+                  raise SystemExit(f'Mixin {mixin_id} must target {target!r}; got {targets.get(mixin_id)!r}')
+          print(f"Validated {manifest['id']} {manifest['version']} for Horizon {expected}")
+          PY
+
+          git clone --quiet --filter=blob:none --no-checkout https://github.com/horizon-rust/horizon.git "$RUNNER_TEMP/horizon-source"
+          git -C "$RUNNER_TEMP/horizon-source" fetch --quiet --depth=1 origin 0632bb989214233e82dcd837950a521c15d97d02
+          git -C "$RUNNER_TEMP/horizon-source" checkout --quiet --detach FETCH_HEAD
+          ray="$RUNNER_TEMP/horizon-source/crates/horizon-client/src/game/loop_split/game_raycast.rs"
+          test -f "$ray"
+          test -f "$RUNNER_TEMP/horizon-source/crates/horizon-client/src/game/loop_split/.game-area"
+          grep -Fq 'pub(super) fn pick(&self)' "$ray"
+          grep -Fq 'pub(super) fn context_outline(' "$ray"
+          echo 'Verified both mixin targets exist in the pinned Horizon source.'
+
+      - name: Package flat-layout .hmod
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          import tomllib
+          import zipfile
+
+          root = Path.cwd()
+          manifest = tomllib.loads((root / 'horizon-mod.toml').read_text(encoding='utf-8'))
+          mod_id = manifest['id']
+          version = manifest['version']
+          output_dir = root / 'dist'
+          output_dir.mkdir(exist_ok=True)
+          output = output_dir / f'{mod_id}-{version}.hmod'
+
+          included = []
+          for name in ('horizon-mod.toml', 'Cargo.toml', 'Cargo.lock', 'icon.png', 'LICENSE', 'LICENSE-malilib'):
+              path = root / name
+              if path.is_file():
+                  included.append(path)
+          for folder_name in ('src', 'assets', 'data'):
+              folder = root / folder_name
+              if folder.is_dir():
+                  included.extend(p for p in folder.rglob('*') if p.is_file() and not p.is_symlink())
+
+          unique = {p.relative_to(root).as_posix(): p for p in included}
+          if not {'horizon-mod.toml', 'Cargo.toml'} <= unique.keys() or not any(p.startswith('src/') for p in unique):
+              raise SystemExit('Missing native source package files')
+
+          with zipfile.ZipFile(output, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+              for name in sorted(unique):
+                  archive.write(unique[name], name)
+          with zipfile.ZipFile(output) as archive:
+              bad = archive.testzip()
+              if bad:
+                  raise SystemExit(f'Corrupt ZIP member: {bad}')
+              names = archive.namelist()
+              if len(names) != len(set(names)):
+                  raise SystemExit('Duplicate paths in HMOD')
+              if 'horizon-mod.toml' not in names or 'Cargo.toml' not in names:
+                  raise SystemExit('HMOD does not have a flat root layout')
+
+          digest = hashlib.sha256(output.read_bytes()).hexdigest()
+          info = (
+              f'Mod: {mod_id}\nVersion: {version}\nGame: {manifest["native"]["game"]}\n'
+              f'Horizon commit: {manifest["native"]["horizon"]}\nFile: {output.name}\nSHA-256: {digest}\n\n'
+              'This is the native-source .hmod package, not a precompiled Windows DLL. '
+              'Horizon Launcher compiles native mods on the player machine against this exact game commit.\n'
+          )
+          (output_dir / 'BUILD-INFO.txt').write_text(info, encoding='utf-8')
+          print(info)
+          print(f'Packaged {len(unique)} files.')
+          PY
+
+      - name: Upload HMOD artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: litematica-hmod-0.29.2-h6
+          path: |
+            dist/*.hmod
+            dist/BUILD-INFO.txt
+          if-no-files-found: error
+          retention-days: 30
