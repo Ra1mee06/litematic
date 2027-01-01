@@ -22,7 +22,7 @@ Pick the file for the Horizon build you play on. Each file works only on the bui
 
 ### Unreleased compatibility source patch (2027-01-01)
 
-This working tree contains an unofficial source patch for the January 1 Horizon build (`0.29.2-h5`). It updates the `pick` and `context_outline` mixin paths after those methods moved into `game_raycast`. It is **not a published or tested `.hmod` release**; see [PATCH_NOTES_RU.md](PATCH_NOTES_RU.md) for the exact build pin and verification status.
+This working tree contains an unofficial source patch for the user's January 1 Horizon Custom build (`0.29.2-h7`, Horizon commit `6e25c2b`). It updates the `pick` and `context_outline` mixin paths after those methods moved into `game_raycast`, and corrects the SDK pin that was accidentally changed in h6. It is **not a published or fully tested `.hmod` release**; the launcher compile and in-game test are still required. See [PATCH_NOTES_RU.md](PATCH_NOTES_RU.md) for the exact build pin and verification status.
 
 **About the 26.3 file:** Horizon's launcher builds native mods only for the newest Nightlies, which are all Minecraft 26.4.1 (checked on 24 December 2026). The 26.3 file is for people who run their own developer build of Nightly 2026-12-20. With the normal launcher, take the 26.4.1 file.
 
