@@ -36,10 +36,10 @@ jobs:
 
           manifest = tomllib.loads(Path('horizon-mod.toml').read_text(encoding='utf-8'))
           native = manifest.get('native', {})
-          expected = '0632bb989214233e82dcd837950a521c15d97d02'
+          expected = '6e25c2bfd71b9ac1e628ab952be742cf0156eab7'
           if native.get('horizon') != expected:
               raise SystemExit(f"Wrong Horizon pin: expected {expected}, got {native.get('horizon')!r}")
-          if manifest.get('version') != '0.29.2-h6':
+          if manifest.get('version') != '0.29.2-h7':
               raise SystemExit(f"Unexpected mod version: {manifest.get('version')!r}")
           if not re.fullmatch(r'[a-z0-9_]{1,64}', manifest.get('id', '')):
               raise SystemExit('Invalid mod id')
@@ -56,7 +56,7 @@ jobs:
           PY
 
           git clone --quiet --filter=blob:none --no-checkout https://github.com/horizon-rust/horizon.git "$RUNNER_TEMP/horizon-source"
-          git -C "$RUNNER_TEMP/horizon-source" fetch --quiet --depth=1 origin 0632bb989214233e82dcd837950a521c15d97d02
+          git -C "$RUNNER_TEMP/horizon-source" fetch --quiet --depth=1 origin 6e25c2bfd71b9ac1e628ab952be742cf0156eab7
           git -C "$RUNNER_TEMP/horizon-source" checkout --quiet --detach FETCH_HEAD
           ray="$RUNNER_TEMP/horizon-source/crates/horizon-client/src/game/loop_split/game_raycast.rs"
           test -f "$ray"
@@ -124,7 +124,7 @@ jobs:
       - name: Upload HMOD artifact
         uses: actions/upload-artifact@v4
         with:
-          name: litematica-hmod-0.29.2-h6
+          name: litematica-hmod-0.29.2-h7
           path: |
             dist/*.hmod
             dist/BUILD-INFO.txt
